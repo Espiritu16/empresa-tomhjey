@@ -10,8 +10,9 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.117.2";
 import {
   ErrorValidacion,
   type ParametrosModelo,
-  predecirDemanda,
   type ResultadoDemanda,
+  sugerirReposicion,
+  versionModelo,
 } from "./modelo.ts";
 
 const DIA_MS = 86_400_000;
@@ -115,6 +116,8 @@ export type FilaReposicion = {
   stock_actual: number;
   stock_seguridad: number;
   hubo_quiebre_semana_anterior: boolean;
+  /** Registro exacto que recibió el modelo (o la regla de respaldo). */
+  entrada: Record<string, unknown>;
   resultado: ResultadoDemanda | null;
   error: string | null;
 };
@@ -123,6 +126,10 @@ export type RespuestaReposicion = {
   semana: string;
   modelo: string;
   mae_prueba: number;
+  /** Fecha de entrenamiento + hash de los parámetros del modelo usado. */
+  version_modelo: string;
+  /** Si las predicciones quedaron guardadas en `predicciones_demanda`. */
+  registro_guardado: boolean;
   productos: FilaReposicion[];
   /** Productos simples activos que todavía no eligieron su vínculo. */
   productos_sin_vincular: number;
@@ -134,8 +141,9 @@ export type RespuestaReposicion = {
 export async function reposicionDesdeMvp(
   cliente: SupabaseClient,
   parametros: ParametrosModelo,
-  ahora = new Date(),
+  opciones: { simularFalla?: boolean; ahora?: Date } = {},
 ): Promise<RespuestaReposicion> {
+  const ahora = opciones.ahora ?? new Date();
   const lunes = lunesActualLima(ahora);
   const semanas = semanasPrevias(lunes);
   const desde = semanas[0].toISOString();
@@ -239,6 +247,23 @@ export async function reposicionDesdeMvp(
       lunes,
     );
     const catalogo = parametros.catalogo[producto.modelo_producto];
+    const stockActual = Math.max(0, Number(producto.existencias));
+    const stockSeguridad = Math.max(0, Number(producto.stock_minimo));
+    const huboQuiebre = conQuiebre.has(producto.id);
+    const entrada = {
+      producto_id: producto.modelo_producto,
+      talla: producto.modelo_talla,
+      semana: lunes,
+      precio_lista: precioParaModelo(
+        producto.precio,
+        catalogo?.precio_lista ?? 0,
+      ),
+      descuento: 0,
+      ventas_ultimas_4_semanas: ventas,
+      hubo_quiebre_semana_anterior: huboQuiebre,
+      stock_actual: stockActual,
+      stock_seguridad: stockSeguridad,
+    };
     const fila: FilaReposicion = {
       producto_id: producto.id,
       sku: producto.sku,
@@ -246,29 +271,19 @@ export async function reposicionDesdeMvp(
       modelo_producto: producto.modelo_producto,
       modelo_talla: producto.modelo_talla,
       ventas_ultimas_4_semanas: ventas,
-      stock_actual: Math.max(0, Number(producto.existencias)),
-      stock_seguridad: Math.max(0, Number(producto.stock_minimo)),
-      hubo_quiebre_semana_anterior: conQuiebre.has(producto.id),
+      stock_actual: stockActual,
+      stock_seguridad: stockSeguridad,
+      hubo_quiebre_semana_anterior: huboQuiebre,
+      entrada,
       resultado: null,
       error: null,
     };
     try {
-      fila.resultado = predecirDemanda(
-        {
-          producto_id: producto.modelo_producto,
-          talla: producto.modelo_talla,
-          semana: lunes,
-          precio_lista: precioParaModelo(
-            producto.precio,
-            catalogo?.precio_lista ?? 0,
-          ),
-          descuento: 0,
-          ventas_ultimas_4_semanas: ventas,
-          hubo_quiebre_semana_anterior: fila.hubo_quiebre_semana_anterior,
-          stock_actual: fila.stock_actual,
-          stock_seguridad: fila.stock_seguridad,
-        },
+      // Degradación controlada: si el modelo falla o se desboca, regla del dueño.
+      fila.resultado = sugerirReposicion(
+        entrada,
         parametros,
+        opciones.simularFalla === true,
       );
     } catch (error) {
       fila.error =
@@ -289,6 +304,8 @@ export async function reposicionDesdeMvp(
     semana: lunes,
     modelo: parametros.nombre_modelo,
     mae_prueba: parametros.metricas_prueba.MAE,
+    version_modelo: await versionModelo(parametros),
+    registro_guardado: false,
     productos: filas,
     productos_sin_vincular: sinVincular.count ?? 0,
     productos_con_variantes: conVariantes.count ?? 0,

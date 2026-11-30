@@ -145,3 +145,43 @@ test("la limpieza E2E solo borra las cuentas y categorías de su ejecución", as
     ],
   );
 });
+
+test("la limpieza E2E borra el registro de predicciones de sus cuentas", async () => {
+  const identificador = "ejecucion-registro";
+  const operaciones: Operacion[] = [];
+  const cliente = {
+    auth: {
+      admin: {
+        listUsers: async () => ({ data: { users: [] }, error: null }),
+        deleteUser: async () => ({ error: null }),
+      },
+    },
+    from: (tabla: string) => new ConsultaSimulada(tabla, operaciones),
+  };
+  const limpiarConPrefijo = limpiarDatosE2E as unknown as (
+    cliente: never,
+    usuarioIds: string[],
+    empresaCreada: boolean,
+    identificadorE2E: string,
+  ) => Promise<void>;
+  await limpiarConPrefijo(
+    cliente as never,
+    ["admin-e2e"],
+    false,
+    identificador,
+  );
+
+  assert.deepEqual(
+    operaciones.filter(
+      (operacion) => operacion.tabla === "predicciones_demanda",
+    ),
+    [
+      {
+        tabla: "predicciones_demanda",
+        accion: "delete",
+        campo: "usuario_id",
+        valor: ["admin-e2e"],
+      },
+    ],
+  );
+});

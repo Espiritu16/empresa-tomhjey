@@ -53,9 +53,23 @@ export type ResultadoDemanda = {
   accion: "reponer" | "stock suficiente";
   modelo: string;
   mae_prueba: number;
+  /** `modelo` si lo calculó el SVM; `respaldo` si se usó la regla del dueño. */
+  origen: "modelo" | "respaldo";
+  motivo_respaldo: MotivoRespaldo | null;
+  /** Estimación ± MAE de prueba (el modelo es de regresión: no hay probabilidad). */
+  intervalo: [number, number] | null;
 };
 
+export type MotivoRespaldo =
+  "error_modelo" | "fuera_de_rango" | "prueba_de_falla";
+
 export class ErrorValidacion extends Error {}
+
+/** Una estimación mayor que FACTOR × la mejor de las 4 semanas se considera fuera de rango. */
+export const FACTOR_FUERA_DE_RANGO = 3;
+/** Límite mínimo para productos con pocas ventas (evita marcar como raro estimar 2 tras semanas en 0). */
+export const TOPE_MINIMO_UNIDADES = 10;
+export const NOMBRE_REGLA_RESPALDO = "Regla del dueño (promedio 4 semanas)";
 
 const DIA_MS = 86_400_000;
 
@@ -312,27 +326,145 @@ export function catalogoModelo(parametros: ParametrosModelo) {
   };
 }
 
+const versionesCalculadas = new WeakMap<ParametrosModelo, Promise<string>>();
+
+/**
+ * Versión del modelo: fecha de entrenamiento + 12 caracteres del SHA-256 de los
+ * parámetros serializados con JSON.stringify (se calcula una vez por proceso).
+ */
+export function versionModelo(parametros: ParametrosModelo): Promise<string> {
+  let version = versionesCalculadas.get(parametros);
+  if (!version) {
+    version = (async () => {
+      const bytes = new TextEncoder().encode(JSON.stringify(parametros));
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      const hex = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join(
+        "",
+      );
+      return `${parametros.entrenado_hasta}+${hex.slice(0, 12)}`;
+    })();
+    versionesCalculadas.set(parametros, version);
+  }
+  return version;
+}
+
+/** Indica si la estimación del modelo no es creíble frente a las ventas recientes. */
+export function fueraDeRango(estimadas: number, ventas: number[]): boolean {
+  if (!Number.isFinite(estimadas)) return true;
+  const tope = Math.max(
+    TOPE_MINIMO_UNIDADES,
+    FACTOR_FUERA_DE_RANGO * Math.max(0, ...ventas),
+  );
+  return estimadas > tope;
+}
+
+const redondear2 = (valor: number) => Math.round(valor * 100) / 100;
+
+function armarResultado(
+  registro: RegistroDemanda,
+  evento: string,
+  estimadas: number,
+  parametros: ParametrosModelo,
+  origen: ResultadoDemanda["origen"],
+  motivo: MotivoRespaldo | null,
+): ResultadoDemanda {
+  const cobertura = (registro.tiempo_entrega_semanas ?? 0) + 1;
+  // Cubrir la semana actual más las semanas que tarda en llegar el pedido.
+  const necesidad = estimadas * cobertura + (registro.stock_seguridad ?? 0);
+  const reponer = Math.max(0, Math.ceil(necesidad - registro.stock_actual));
+  const mae = parametros.metricas_prueba.MAE;
+  return {
+    sku: `${registro.producto_id}-${registro.talla}`,
+    semana: registro.semana,
+    evento,
+    unidades_estimadas: redondear2(estimadas),
+    unidades_estimadas_redondeadas: Math.round(estimadas),
+    cobertura_semanas: cobertura,
+    reposicion_sugerida: reponer,
+    accion: reponer > 0 ? "reponer" : "stock suficiente",
+    modelo:
+      origen === "modelo" ? parametros.nombre_modelo : NOMBRE_REGLA_RESPALDO,
+    mae_prueba: mae,
+    origen,
+    motivo_respaldo: motivo,
+    // El ± MAE describe al modelo; la regla del dueño no tiene intervalo propio.
+    intervalo:
+      origen === "modelo"
+        ? [
+            redondear2(Math.max(0, estimadas - mae)),
+            redondear2(estimadas + mae),
+          ]
+        : null,
+  };
+}
+
 export function predecirDemanda(
   entrada: Record<string, unknown>,
   parametros: ParametrosModelo,
 ): ResultadoDemanda {
   const { variables, registro } = construirVariables(entrada, parametros);
   const estimadas = estimarUnidades(variables, parametros);
-  const cobertura = (registro.tiempo_entrega_semanas ?? 0) + 1;
-  // Cubrir la semana actual más las semanas que tarda en llegar el pedido.
-  const necesidad = estimadas * cobertura + (registro.stock_seguridad ?? 0);
-  const reponer = Math.max(0, Math.ceil(necesidad - registro.stock_actual));
+  return armarResultado(
+    registro,
+    String(variables.evento),
+    estimadas,
+    parametros,
+    "modelo",
+    null,
+  );
+}
 
-  return {
-    sku: `${registro.producto_id}-${registro.talla}`,
-    semana: registro.semana,
-    evento: String(variables.evento),
-    unidades_estimadas: Math.round(estimadas * 100) / 100,
-    unidades_estimadas_redondeadas: Math.round(estimadas),
-    cobertura_semanas: cobertura,
-    reposicion_sugerida: reponer,
-    accion: reponer > 0 ? "reponer" : "stock suficiente",
-    modelo: parametros.nombre_modelo,
-    mae_prueba: parametros.metricas_prueba.MAE,
-  };
+/**
+ * Respaldo cuando el modelo no está disponible: la regla que usa hoy el dueño,
+ * el promedio de las 4 semanas previas, con la misma fórmula de reposición.
+ */
+export function reposicionConRegla(
+  entrada: Record<string, unknown> & { motivo: MotivoRespaldo },
+  parametros: ParametrosModelo,
+): ResultadoDemanda {
+  const { variables, registro } = construirVariables(entrada, parametros);
+  return armarResultado(
+    registro,
+    String(variables.evento),
+    Number(variables.media_4),
+    parametros,
+    "respaldo",
+    entrada.motivo,
+  );
+}
+
+/**
+ * Sugerencia con degradación controlada: modelo si responde y su estimación es
+ * creíble; si no, la regla del dueño con el motivo. Un dato inválido no es falla
+ * del modelo: sigue lanzando ErrorValidacion.
+ */
+export function sugerirReposicion(
+  entrada: Record<string, unknown>,
+  parametros: ParametrosModelo,
+  simularFalla: boolean,
+): ResultadoDemanda {
+  if (simularFalla) {
+    return reposicionConRegla(
+      { ...entrada, motivo: "prueba_de_falla" },
+      parametros,
+    );
+  }
+  let resultado: ResultadoDemanda;
+  try {
+    resultado = predecirDemanda(entrada, parametros);
+  } catch (error) {
+    if (error instanceof ErrorValidacion) throw error;
+    return reposicionConRegla(
+      { ...entrada, motivo: "error_modelo" },
+      parametros,
+    );
+  }
+  const ventas = (entrada.ventas_ultimas_4_semanas as number[]) ?? [];
+  if (fueraDeRango(resultado.unidades_estimadas, ventas)) {
+    return reposicionConRegla(
+      { ...entrada, motivo: "fuera_de_rango" },
+      parametros,
+    );
+  }
+  return resultado;
 }

@@ -4,18 +4,24 @@ import {
   leerPaginado,
   lunesActualLima,
   precioParaModelo,
+  type RespuestaReposicion,
   semanasPrevias,
   ventasPorSemana,
 } from "./datos-mvp.ts";
 import parametros from "./modelo.json" with { type: "json" };
 import casos from "./paridad_prueba.json" with { type: "json" };
+import { filasRegistro, guardarRegistro } from "./registro.ts";
 import {
   catalogoModelo,
   ErrorValidacion,
   eventoSemana,
   type ParametrosModelo,
+  fueraDeRango,
   predecirDemanda,
+  reposicionConRegla,
   semanaIso,
+  sugerirReposicion,
+  versionModelo,
 } from "./modelo.ts";
 
 const modelo = parametros as ParametrosModelo;
@@ -247,4 +253,229 @@ Deno.test("leerPaginado junta todas las páginas de 1000 filas", async () => {
   if (pedidos.length !== 3 || pedidos[2][0] !== 2000) {
     throw new Error(`Páginas inesperadas: ${JSON.stringify(pedidos)}`);
   }
+});
+
+// --- Registro y degradación controlada (PROY) ---
+
+const entradaS02 = {
+  producto_id: "S02",
+  talla: "30",
+  semana: "2026-11-02",
+  precio_lista: 33,
+  descuento: 0,
+  ventas_ultimas_4_semanas: [2, 4, 2, 4],
+  hubo_quiebre_semana_anterior: false,
+  stock_actual: 0,
+  tiempo_entrega_semanas: 2,
+  stock_seguridad: 2,
+};
+
+Deno.test(
+  "la versión del modelo combina fecha de entrenamiento y hash",
+  async () => {
+    const version = await versionModelo(modelo);
+    if (!/^\d{4}-\d{2}-\d{2}\+[0-9a-f]{12}$/.test(version))
+      throw new Error(`Versión con formato inesperado: ${version}`);
+    if (version !== (await versionModelo(modelo)))
+      throw new Error("La versión debe ser estable.");
+    if (!version.startsWith(modelo.entrenado_hasta))
+      throw new Error("La versión debe empezar por la fecha de entrenamiento.");
+  },
+);
+
+Deno.test("detecta estimaciones fuera de rango", () => {
+  if (!fueraDeRango(31, [1, 2, 10, 3])) throw new Error("31 > 3 × 10");
+  if (fueraDeRango(30, [1, 2, 10, 3])) throw new Error("30 no supera 3 × 10");
+  if (fueraDeRango(9, [0, 0, 0, 0])) throw new Error("Tope mínimo de 10");
+  if (!fueraDeRango(11, [0, 0, 0, 0]))
+    throw new Error("11 supera el tope mínimo");
+  if (!fueraDeRango(Number.NaN, [1, 1, 1, 1]))
+    throw new Error("NaN es fuera de rango");
+});
+
+Deno.test("la regla del dueño repone con el promedio de 4 semanas", () => {
+  const r = reposicionConRegla(
+    { ...entradaS02, motivo: "prueba_de_falla" },
+    modelo,
+  );
+  if (r.unidades_estimadas !== 3)
+    throw new Error(`Promedio: ${r.unidades_estimadas}`);
+  if (r.reposicion_sugerida !== 11)
+    throw new Error(`Reposición: ${r.reposicion_sugerida}`);
+  if (r.origen !== "respaldo" || r.motivo_respaldo !== "prueba_de_falla")
+    throw new Error("Debe marcarse como respaldo con su motivo.");
+  if (r.cobertura_semanas !== 3) throw new Error("Cobertura = entrega + 1.");
+  if (r.intervalo !== null)
+    throw new Error("La regla no tiene intervalo: el ± MAE es del modelo.");
+});
+
+Deno.test("la regla del dueño sin ventas repone hasta el stock mínimo", () => {
+  const r = reposicionConRegla(
+    {
+      ...entradaS02,
+      ventas_ultimas_4_semanas: [0, 0, 0, 0],
+      stock_actual: 1,
+      motivo: "error_modelo",
+    },
+    modelo,
+  );
+  if (r.unidades_estimadas !== 0 || r.reposicion_sugerida !== 1)
+    throw new Error(
+      `Esperado 0 y 1, obtenido ${r.unidades_estimadas} y ${r.reposicion_sugerida}`,
+    );
+});
+
+Deno.test("la predicción del modelo trae origen e intervalo ± MAE", () => {
+  const r = predecirDemanda(entradaS02, modelo);
+  const mae = modelo.metricas_prueba.MAE;
+  if (r.origen !== "modelo" || r.motivo_respaldo !== null)
+    throw new Error("Origen debe ser modelo.");
+  const inferior =
+    Math.round(Math.max(0, r.unidades_estimadas - mae) * 100) / 100;
+  const superior = Math.round((r.unidades_estimadas + mae) * 100) / 100;
+  if (r.intervalo?.[0] !== inferior || r.intervalo?.[1] !== superior)
+    throw new Error(`Intervalo ${r.intervalo} vs [${inferior}, ${superior}]`);
+});
+
+Deno.test("sugerirReposicion usa el respaldo cuando se simula la falla", () => {
+  const r = sugerirReposicion(entradaS02, modelo, true);
+  if (r.origen !== "respaldo" || r.motivo_respaldo !== "prueba_de_falla")
+    throw new Error("Debe usar la regla con motivo prueba_de_falla.");
+});
+
+Deno.test(
+  "sugerirReposicion usa el respaldo si el modelo falla internamente",
+  () => {
+    const roto = { ...modelo, pesos: modelo.pesos.slice(1) };
+    const r = sugerirReposicion(entradaS02, roto, false);
+    if (r.origen !== "respaldo" || r.motivo_respaldo !== "error_modelo")
+      throw new Error("Debe usar la regla con motivo error_modelo.");
+  },
+);
+
+Deno.test(
+  "sugerirReposicion usa el respaldo si la estimación es fuera de rango",
+  () => {
+    const desbocado = { ...modelo, intercepto: modelo.intercepto + 1000 };
+    const r = sugerirReposicion(entradaS02, desbocado, false);
+    if (r.origen !== "respaldo" || r.motivo_respaldo !== "fuera_de_rango")
+      throw new Error("Debe usar la regla con motivo fuera_de_rango.");
+    if (r.unidades_estimadas !== 3)
+      throw new Error("La regla usa el promedio.");
+  },
+);
+
+Deno.test(
+  "sugerirReposicion mantiene el error de validación (dato inválido)",
+  () => {
+    lanzaValidacion(
+      () => sugerirReposicion({ ...entradaS02, talla: "99" }, modelo, false),
+      "Una talla inválida no debe caer al respaldo.",
+    );
+  },
+);
+
+// --- Registro de predicciones ---
+
+function respuestaDePrueba(): RespuestaReposicion {
+  const resultado = predecirDemanda(entradaS02, modelo);
+  return {
+    semana: "2026-11-02",
+    modelo: modelo.nombre_modelo,
+    mae_prueba: modelo.metricas_prueba.MAE,
+    version_modelo: "v",
+    registro_guardado: false,
+    productos_sin_vincular: 0,
+    productos_con_variantes: 0,
+    productos: [
+      {
+        producto_id: "p1",
+        sku: "S02-30",
+        nombre: "Short",
+        modelo_producto: "S02",
+        modelo_talla: "30",
+        ventas_ultimas_4_semanas: [2, 4, 2, 4],
+        stock_actual: 0,
+        stock_seguridad: 2,
+        hubo_quiebre_semana_anterior: false,
+        entrada: entradaS02,
+        resultado,
+        error: null,
+      },
+      {
+        producto_id: "p2",
+        sku: "X",
+        nombre: "Sin cálculo",
+        modelo_producto: "S02",
+        modelo_talla: "99",
+        ventas_ultimas_4_semanas: [0, 0, 0, 0],
+        stock_actual: 0,
+        stock_seguridad: 0,
+        hubo_quiebre_semana_anterior: false,
+        entrada: {},
+        resultado: null,
+        error: "La talla 99 no existe para S02",
+      },
+    ],
+  };
+}
+
+Deno.test("filasRegistro arma una fila por producto con resultado", () => {
+  const filas = filasRegistro(
+    respuestaDePrueba(),
+    "usuario-1",
+    "2026-11-01+abc",
+  );
+  if (filas.length !== 1) throw new Error(`Filas: ${filas.length}`);
+  const f = filas[0];
+  if (
+    f.usuario_id !== "usuario-1" ||
+    f.version_modelo !== "2026-11-01+abc" ||
+    f.producto_id !== "p1" ||
+    f.sku_modelo !== "S02-30" ||
+    f.semana !== "2026-11-02" ||
+    f.origen !== "modelo" ||
+    f.motivo_respaldo !== null ||
+    f.probabilidad !== null ||
+    typeof f.unidades_estimadas !== "number" ||
+    typeof f.reposicion_sugerida !== "number" ||
+    f.intervalo_inferior === undefined ||
+    f.entrada !== entradaS02
+  ) {
+    throw new Error(`Fila inesperada: ${JSON.stringify(f)}`);
+  }
+});
+
+Deno.test("guardarRegistro informa si se pudo guardar sin lanzar", async () => {
+  const cliente = (resultado: () => Promise<{ error: unknown }>) => ({
+    from: () => ({ insert: () => resultado() }),
+  });
+  if (
+    !(await guardarRegistro(
+      cliente(async () => ({ error: null })),
+      [{}],
+    ))
+  )
+    throw new Error("Sin error debe devolver true.");
+  if (
+    await guardarRegistro(
+      cliente(async () => ({ error: "x" })),
+      [{}],
+    )
+  )
+    throw new Error("Con error debe devolver false.");
+  if (
+    await guardarRegistro(
+      cliente(() => Promise.reject(new Error("caído"))),
+      [{}],
+    )
+  )
+    throw new Error("Si lanza debe devolver false.");
+  if (
+    !(await guardarRegistro(
+      cliente(async () => ({ error: "x" })),
+      [],
+    ))
+  )
+    throw new Error("Sin filas no hay nada que guardar: true.");
 });

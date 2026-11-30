@@ -100,6 +100,76 @@ test("registra una entrada de mercadería que suma al stock", async ({
   await expect(movimiento).toContainText("Entrada");
 });
 
+test("la sugerencia de reposición usa el respaldo en la prueba de falla y queda registrada", async ({
+  page,
+}) => {
+  await iniciarSesion(page, administrador);
+  const sku = `E2E-${randomUUID().slice(0, 8)}`;
+  await page.goto("/panel/productos");
+  await page.getByRole("button", { name: "Nuevo producto" }).click();
+  await page.getByLabel("SKU").fill(sku);
+  await page.getByLabel("Nombre del producto").fill(`Short ${sku}`);
+  await page.getByLabel("Precio unitario").fill("33");
+  await page.getByLabel("Existencias iniciales").fill("0");
+  await page
+    .getByLabel("Vínculo con el modelo de demanda")
+    .selectOption("S02|30");
+  await page.getByRole("button", { name: "Guardar producto" }).click();
+  await expect(page.getByText(`Short ${sku}`).first()).toBeVisible();
+
+  await page.goto("/panel/inventario");
+  await page.getByRole("button", { name: "Sugerir reposición" }).click();
+  const dialogo = page.getByRole("dialog");
+  const fila = dialogo.getByRole("row", { name: new RegExp(sku) });
+  await expect(fila).toBeVisible({ timeout: 20_000 });
+  await expect(fila).not.toContainText("Respaldo");
+  await expect(dialogo).toContainText("Versión del modelo");
+
+  await dialogo.getByRole("checkbox", { name: /Probar respaldo/ }).check();
+  await dialogo.getByRole("button", { name: "Volver a calcular" }).click();
+  await expect(fila).toContainText("Respaldo: regla del dueño", {
+    timeout: 20_000,
+  });
+  await expect(fila).toContainText("prueba de falla");
+  await expect(fila).not.toContainText(" u.");
+
+  await dialogo.getByRole("button", { name: "Ver registro" }).click();
+  const registro = dialogo.getByRole("table", {
+    name: "Registro de predicciones",
+  });
+  await expect(
+    registro.getByRole("row", { name: /S02-30/ }).first(),
+  ).toContainText("Respaldo");
+});
+
+test("si el modelo tarda más de 15 s, avisa con la regla manual y cancela la llamada", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await iniciarSesion(page, administrador);
+  await page.goto("/panel/inventario");
+  await page.route("**/functions/v1/prediccion-demanda", async (ruta) => {
+    await new Promise((resolver) => setTimeout(resolver, 18_000));
+    await ruta.continue().catch(() => undefined);
+  });
+  const cancelada = page.waitForEvent("requestfailed", {
+    predicate: (peticion) => peticion.url().includes("prediccion-demanda"),
+    timeout: 20_000,
+  });
+  await page.getByRole("button", { name: "Sugerir reposición" }).click();
+  const dialogo = page.getByRole("dialog");
+  await expect(dialogo.getByRole("alert")).toContainText(
+    "El modelo de demanda no está disponible",
+    { timeout: 17_000 },
+  );
+  await expect(dialogo).toContainText("regla del dueño");
+  await expect(
+    dialogo.getByRole("button", { name: "Volver a calcular" }),
+  ).toBeEnabled();
+  // El tiempo límite debe cancelar la petición para no registrar una sugerencia que nadie vio.
+  await cancelada;
+});
+
 async function iniciarSesion(
   page: Page,
   usuario: EstadoE2E["administrador"],

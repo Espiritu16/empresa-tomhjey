@@ -220,6 +220,7 @@ export function PaginaInventario({
         </div>
         <div className="modulo-operativo__acciones">
           <SugerenciaReposicion
+            esAdministrador={puedeAjustar}
             onReponer={puedeAjustar ? abrirReposicion : undefined}
           />
           {puedeAjustar ? (

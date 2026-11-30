@@ -74,6 +74,11 @@ export async function limpiarDatosE2E(
       .delete()
       .in("usuario_id", idsUsuariosE2E);
     if (errorAuditoria) errores.push("auditoría");
+    const { error: errorPredicciones } = await supabase
+      .from("predicciones_demanda")
+      .delete()
+      .in("usuario_id", idsUsuariosE2E);
+    if (errorPredicciones) errores.push("predicciones");
   }
   if (productoIds.length) {
     const { error } = await supabase

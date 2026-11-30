@@ -19,6 +19,34 @@ type Resultado = {
   cobertura_semanas: number;
   reposicion_sugerida: number;
   accion: "reponer" | "stock suficiente";
+  origen: "modelo" | "respaldo";
+  motivo_respaldo: MotivoRespaldo | null;
+  intervalo: [number, number] | null;
+};
+
+type MotivoRespaldo = "error_modelo" | "fuera_de_rango" | "prueba_de_falla";
+
+const MOTIVOS_RESPALDO: Record<MotivoRespaldo, string> = {
+  error_modelo: "el modelo falló",
+  fuera_de_rango: "estimación fuera de rango",
+  prueba_de_falla: "prueba de falla",
+};
+
+/** Si el modelo no responde en este tiempo, se avisa y se ofrece la regla manual. */
+const TIEMPO_LIMITE_MS = 15_000;
+
+const AVISO_SERVICIO_CAIDO =
+  "El modelo de demanda no está disponible en este momento. Mientras tanto, decide con la regla del dueño: promedio de ventas de las últimas 4 semanas × semanas de cobertura + stock mínimo − stock actual.";
+
+type FilaRegistro = {
+  id: number;
+  creado_en: string;
+  sku_modelo: string;
+  version_modelo: string;
+  origen: "modelo" | "respaldo";
+  motivo_respaldo: MotivoRespaldo | null;
+  unidades_estimadas: number;
+  reposicion_sugerida: number;
 };
 
 export type Fila = {
@@ -39,6 +67,8 @@ type Respuesta = {
   semana: string;
   modelo: string;
   mae_prueba: number;
+  version_modelo: string;
+  registro_guardado: boolean;
   productos: Fila[];
   productos_sin_vincular: number;
   productos_con_variantes: number;
@@ -58,41 +88,72 @@ function formatearNumero(valor: number): string {
   );
 }
 
+function formatearFechaHora(fecha: string): string {
+  return new Intl.DateTimeFormat("es-PE", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date(fecha));
+}
+
+/**
+ * Un rechazo del servidor (4xx con detalle) se muestra tal cual. Sin respuesta,
+ * tiempo agotado o error 5xx significan que el servicio del modelo no está disponible.
+ */
 async function leerError(error: {
   message: string;
   context?: unknown;
 }): Promise<string> {
-  if (error.context instanceof Response) {
+  if (error.context instanceof Response && error.context.status < 500) {
     try {
       const cuerpo = (await error.context.clone().json()) as {
         detalle?: string;
       };
       if (cuerpo.detalle) return cuerpo.detalle;
     } catch {
-      // Respuesta sin JSON: se usa el mensaje genérico.
+      // Respuesta sin JSON: se trata como servicio no disponible.
     }
   }
-  return "No se pudo calcular la reposición. Inténtalo de nuevo.";
+  return AVISO_SERVICIO_CAIDO;
+}
+
+/**
+ * Llama a la Edge Function con un tiempo límite. Al vencer, la petición se cancela
+ * (así no se registra una sugerencia que el usuario nunca vio) y vuelve como error de red.
+ */
+function invocarModelo<T>(cuerpo: Record<string, unknown>) {
+  return crearClienteSupabase().functions.invoke<T>("prediccion-demanda", {
+    body: cuerpo,
+    timeout: TIEMPO_LIMITE_MS,
+  });
 }
 
 type Propiedades = {
   /** Si se indica, cada fila por reponer ofrece abrir el ajuste ya precargado. */
   onReponer?: (fila: Fila, semana: string) => void;
+  /** Solo el administrador puede forzar la prueba de falla del modelo. */
+  esAdministrador?: boolean;
 };
 
-export function SugerenciaReposicion({ onReponer }: Propiedades) {
+export function SugerenciaReposicion({
+  onReponer,
+  esAdministrador = false,
+}: Propiedades) {
   const [abierto, setAbierto] = useState(false);
   const [respuesta, setRespuesta] = useState<Respuesta | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [simularFalla, setSimularFalla] = useState(false);
+  const [registro, setRegistro] = useState<FilaRegistro[] | null>(null);
+  const [cargandoRegistro, setCargandoRegistro] = useState(false);
+  const [errorRegistro, setErrorRegistro] = useState<string | null>(null);
 
   async function calcular() {
     setCargando(true);
     setError(null);
-    const { data, error: errorFuncion } =
-      await crearClienteSupabase().functions.invoke("prediccion-demanda", {
-        body: { consulta: "reposicion" },
-      });
+    const { data, error: errorFuncion } = await invocarModelo<Respuesta>({
+      consulta: "reposicion",
+      ...(esAdministrador && simularFalla ? { simular_falla: true } : {}),
+    });
     setCargando(false);
     if (errorFuncion || !Array.isArray(data?.productos)) {
       setError(
@@ -102,7 +163,26 @@ export function SugerenciaReposicion({ onReponer }: Propiedades) {
       );
       return;
     }
-    setRespuesta(data as Respuesta);
+    setRespuesta(data);
+    if (registro) void verRegistro();
+  }
+
+  async function verRegistro() {
+    setCargandoRegistro(true);
+    setErrorRegistro(null);
+    const { data, error: errorFuncion } = await invocarModelo<{
+      filas: FilaRegistro[];
+    }>({ consulta: "registro" });
+    setCargandoRegistro(false);
+    if (errorFuncion || !Array.isArray(data?.filas)) {
+      setErrorRegistro(
+        errorFuncion
+          ? await leerError(errorFuncion)
+          : "No se pudo leer el registro.",
+      );
+      return;
+    }
+    setRegistro(data.filas);
   }
 
   function abrir() {
@@ -135,8 +215,9 @@ export function SugerenciaReposicion({ onReponer }: Propiedades) {
               Semana del {formatearLunes(respuesta.semana)}. Se calculó con las
               ventas confirmadas de las 4 semanas anteriores, el stock actual y
               el stock mínimo de cada producto. Modelo {respuesta.modelo}, error
-              medio de ±{respuesta.mae_prueba} unidades por semana. Es una
-              sugerencia: la decisión de compra es tuya.
+              medio de ±{respuesta.mae_prueba} unidades por semana. Versión del
+              modelo {respuesta.version_modelo}. Es una sugerencia: la decisión
+              de compra es tuya.
             </p>
           ) : (
             <p className="sugerencia-reposicion__ayuda" role="status">
@@ -152,6 +233,12 @@ export function SugerenciaReposicion({ onReponer }: Propiedades) {
               role="alert"
             >
               {error}
+            </p>
+          ) : null}
+
+          {respuesta && !respuesta.registro_guardado ? (
+            <p className="modulo-operativo__aviso" role="status">
+              La sugerencia no quedó registrada.
             </p>
           ) : null}
 
@@ -221,15 +308,27 @@ export function SugerenciaReposicion({ onReponer }: Propiedades) {
                         </td>
                         <td data-etiqueta="Se estima vender">
                           {fila.resultado
-                            ? `${formatearNumero(Math.round(fila.resultado.unidades_estimadas * 10) / 10)} u.`
+                            ? `${formatearNumero(Math.round(fila.resultado.unidades_estimadas * 10) / 10)} unidades`
                             : "—"}
                         </td>
                         <td data-etiqueta="Sugerencia">
+                          {fila.resultado?.origen === "respaldo" ? (
+                            <small className="sugerencia-reposicion__respaldo">
+                              Respaldo: regla del dueño (
+                              {fila.resultado.motivo_respaldo
+                                ? MOTIVOS_RESPALDO[
+                                    fila.resultado.motivo_respaldo
+                                  ]
+                                : "sin modelo"}
+                              )
+                            </small>
+                          ) : null}
                           {fila.resultado ? (
                             fila.resultado.accion === "reponer" ? (
                               <span className="sugerencia-reposicion__accion">
                                 <span className="estado estado--duda">
-                                  Pedir {fila.resultado.reposicion_sugerida} u.
+                                  Pedir {fila.resultado.reposicion_sugerida}{" "}
+                                  unidades
                                 </span>
                                 {onReponer ? (
                                   <button
@@ -264,6 +363,30 @@ export function SugerenciaReposicion({ onReponer }: Propiedades) {
             </>
           ) : null}
 
+          {registro ? <RegistroPredicciones filas={registro} /> : null}
+          {errorRegistro ? (
+            <p
+              className="modulo-operativo__aviso modulo-operativo__aviso--error"
+              role="alert"
+            >
+              {errorRegistro}
+            </p>
+          ) : null}
+
+          {esAdministrador ? (
+            <label className="sugerencia-reposicion__prueba">
+              <input
+                checked={simularFalla}
+                onChange={(evento) => setSimularFalla(evento.target.checked)}
+                type="checkbox"
+              />
+              <span>
+                Probar respaldo (simula que el modelo falla y usa la regla del
+                dueño)
+              </span>
+            </label>
+          ) : null}
+
           <div className="modulo-operativo__acciones modulo-operativo__acciones--dialogo">
             <button
               className="modulo-operativo__boton-secundario"
@@ -271,6 +394,14 @@ export function SugerenciaReposicion({ onReponer }: Propiedades) {
               type="button"
             >
               Cerrar
+            </button>
+            <button
+              className="modulo-operativo__boton-secundario"
+              disabled={cargandoRegistro}
+              onClick={() => void verRegistro()}
+              type="button"
+            >
+              {cargandoRegistro ? "Cargando registro…" : "Ver registro"}
             </button>
             <button
               className="boton-principal"
@@ -309,5 +440,57 @@ function MotivosSinVinculo({ respuesta }: { respuesta: Respuesta }) {
         </li>
       ) : null}
     </ul>
+  );
+}
+
+/** Últimas predicciones guardadas: permite reproducir lo mostrado en la demo. */
+function RegistroPredicciones({ filas }: { filas: FilaRegistro[] }) {
+  if (filas.length === 0) {
+    return (
+      <p className="sugerencia-reposicion__ayuda" role="status">
+        Todavía no hay predicciones registradas.
+      </p>
+    );
+  }
+  return (
+    <div className="modulo-operativo__tabla-contenedor">
+      <table
+        aria-label="Registro de predicciones"
+        className="modulo-operativo__tabla"
+      >
+        <thead>
+          <tr>
+            <th scope="col">Fecha y hora</th>
+            <th scope="col">Producto</th>
+            <th scope="col">Se estima vender</th>
+            <th scope="col">Sugerencia</th>
+            <th scope="col">Origen</th>
+            <th scope="col">Versión</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map((fila) => (
+            <tr key={fila.id}>
+              <td data-etiqueta="Fecha y hora" data-principal>
+                {formatearFechaHora(fila.creado_en)}
+              </td>
+              <td data-etiqueta="Producto">{fila.sku_modelo}</td>
+              <td data-etiqueta="Se estima vender">
+                {formatearNumero(Number(fila.unidades_estimadas))} unidades
+              </td>
+              <td data-etiqueta="Sugerencia">
+                Pedir {fila.reposicion_sugerida} unidades
+              </td>
+              <td data-etiqueta="Origen">
+                {fila.origen === "respaldo"
+                  ? `Respaldo (${fila.motivo_respaldo ? MOTIVOS_RESPALDO[fila.motivo_respaldo] : "sin modelo"})`
+                  : "Modelo"}
+              </td>
+              <td data-etiqueta="Versión">{fila.version_modelo}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

@@ -981,6 +981,21 @@
   font-size: 0.88rem;
 }
 
+.sugerencia-reposicion__respaldo {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--tinta-suave);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.sugerencia-reposicion__prueba {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
 .sugerencia-reposicion__resumen {
   font-size: 0.95rem;
 }

@@ -1,0 +1,95 @@
+# CHANGELOG · Empresa Tomhjey
+
+Cambios del MVP y del modelo de demanda entre los avances del curso Innovación y
+Transformación Digital. Cada entrada remite a su commit en
+<https://github.com/Espiritu16/empresa-tomhjey>.
+
+## PROY · Proyecto Final (después de APF3, 19 al 29 de noviembre de 2026)
+
+### Modelo de demanda
+
+- **Notebook `ml/PROY_TD_Grupo1_ML_Mejora.ipynb`** (`071ceae`):
+  - ficha de coherencia con los 7 criterios en código;
+  - tabla de corrección de APF3 y reconciliación de conteos;
+  - línea de mejora con variables de negocio y reajuste de SVR y Ridge;
+  - comparación APF3 entregado → corregido → PROY con bootstrap y prueba de Navidad;
+  - validación con 32 casos reales.
+
+  Las variables nuevas empatan en validación, así que se conserva el SVR de APF3,
+  que ya está desplegado.
+
+- **Ejecución en Google Colab** desde el repositorio público, con la misma celda
+  de arranque en los dos notebooks (`b3115d9`, `6521959`).
+
+### MVP
+
+- **Registro de predicciones** (`0c2eeb3`):
+  - la tabla nueva `predicciones_demanda` (con RLS) guarda la entrada, la salida,
+    la versión del modelo, el origen (modelo o respaldo), el usuario y la fecha de
+    cada sugerencia;
+  - solo escribe la Edge Function, del lado del servidor.
+- **Degradación controlada** (`0c2eeb3`):
+  - si el modelo falla o su estimación queda fuera de rango (más de 3 veces la
+    mejor de las 4 semanas previas, con un mínimo de 10 unidades), la sugerencia
+    se calcula con la regla del dueño (promedio de 4 semanas) y se marca como
+    «Respaldo»;
+  - si el servicio no responde en 15 s, la llamada se cancela y la pantalla
+    muestra la regla manual para decidir.
+- **Prueba de falla para la demo** (`0c2eeb3`): casilla «Probar respaldo»
+  visible solo para el administrador; si un vendedor intenta forzarla, la
+  función responde 403.
+- **«Ver registro»** (`0c2eeb3`): muestra las últimas 20 predicciones guardadas
+  con su versión.
+- **Usabilidad** (`0c2eeb3`): la sugerencia muestra la versión del modelo y dice
+  «unidades» en lugar de «u.».
+
+### Correcciones y pruebas
+
+- La limpieza de las pruebas E2E borra el registro de predicciones de sus
+  cuentas temporales; antes no podía eliminar esas cuentas (`0c2eeb3`).
+- Pruebas nuevas:
+  - pgTAP de la tabla y sus permisos;
+  - Deno del respaldo, la versión y el registro;
+  - E2E de la prueba de falla y de la respuesta lenta.
+
+## APF3 · Machine Learning (después de APF2, 11 al 18 de noviembre de 2026)
+
+### Modelo de demanda
+
+- Modelo de demanda semanal por SKU con líneas base y modelos de U3 (`331252a`);
+  se agregan SVM lineal y KNN a la comparación (`a0a6528`).
+- El modelo se despliega como la Edge Function `prediccion-demanda`, con prueba de
+  paridad frente a scikit-learn en las 567 filas de prueba (`60e0608`).
+
+### MVP
+
+- **Sugerencia de reposición en Inventario** con el modelo de demanda
+  (`ce33c0c`):
+  - en una segunda versión toma sola las ventas confirmadas, el stock y el stock
+    mínimo de cada producto vinculado (`1fddd1c`);
+  - explica por qué un producto no aparece (`a9bb07a`).
+- **«Reponer» desde la sugerencia:** abre la entrada con las unidades sugeridas
+  (`ae05ef9`, `ea8b1f7`).
+- **Entradas de mercadería:** movimiento «entrada» con su RPC, auditoría y
+  pruebas (`ea8b1f7`).
+- **Historial simulado rotulado:** `ventas.origen` distingue las ventas
+  registradas de las simuladas, y un trigger impide emitir comprobantes de las
+  simuladas (`124fdb0`).
+- **Rediseño del panel** (`9f50fc6`, `b81ba42`):
+  - tablero de Inicio;
+  - código de barras con cámara o pistola lectora;
+  - modo oscuro;
+  - tablas como tarjetas en el celular.
+- **Seguridad:** actualización a Next.js 16.4.6 por vulnerabilidades de la 16.4.0
+  (`9f50fc6`).
+
+## APF2 · MVP (6 al 14 de octubre de 2026)
+
+- **Primera versión del MVP:**
+  - backend en Supabase con RLS;
+  - roles de administrador y vendedor;
+  - ventas, productos, inventario, clientes y reportes;
+  - facturas y boletas electrónicas con NubeFacT;
+  - asistente IA;
+  - pruebas E2E (`78143ca` a `982badb`).
+- Las ventas y reportes se comparten con todo el equipo (`d5e4301`).

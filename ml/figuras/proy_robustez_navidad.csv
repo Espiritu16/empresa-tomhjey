@@ -1,0 +1,5 @@
+modelo,MAE_navidad,MAE_entrenamiento,brecha
+Regla del dueño (promedio 4 semanas),2.5833,,
+SVM lineal APF3 (corregido),2.7528,1.5718,1.181
+SVM lineal PROY,2.6662,1.5638,1.1023
+Ridge PROY,2.5639,1.636,0.928

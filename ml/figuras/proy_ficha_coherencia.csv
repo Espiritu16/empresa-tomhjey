@@ -1,0 +1,8 @@
+criterio,evidencia,umbral,veredicto
+1. Escala del negocio,unidades simuladas / reales en las mismas 21 fechas = 499/501 = 0.996,entre 0.80 y 1.25,Cumple
+2. Rangos y unidades,"violaciones (stock, precio, descuento, fechas, moneda, talla) = 0",0,Cumple
+3. Consistencia lógica y temporal,"violaciones (balance de stock, demanda, quiebre, semanas sin huecos ni duplicados, domingos) = 0",0,Cumple
+4. Relaciones plausibles,promoción ×1.50 · Navidad ×1.80 sobre semanas normales,ambos > 1,Cumple
+5. Señal ni nula ni perfecta,correlación ventas t vs t−1 = 0.692,entre 0.20 y 0.95,Cumple
+6. Coherencia con el Contrato de Datos (APF2),campos del contrato ausentes = 0,0,Cumple
+7. Mezcla real + simulado,rótulos de origen correctos = True · correlación de la mezcla por producto = 0.984,rótulos correctos y ≥ 0.90,Cumple

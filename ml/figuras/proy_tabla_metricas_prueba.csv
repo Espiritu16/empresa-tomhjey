@@ -1,0 +1,8 @@
+modelo,MAE,RMSE,R2,WAPE_%,sesgo,unidades_subestimadas,predicciones_negativas,elegido
+"SVM lineal APF3 (entregado, métricas reportadas)",1.4056,3.2031,0.6412,64.53,-0.4272,519.6,163,
+Ingenuo (semana anterior),2.06,4.7643,0.2062,94.5749,-0.0564,600.0,0,
+Regla del dueño (promedio 4 semanas),1.5128,3.2327,0.6345,69.4534,-0.1601,474.25,0,
+Dummy (media),2.9855,5.3663,-0.0071,137.0653,0.4509,718.5489,0,
+SVM lineal APF3 (corregido),1.4056,3.2031,0.6412,64.531,-0.4272,519.5994,163,✔
+SVM lineal PROY,1.4511,3.3343,0.6112,66.6229,-0.5282,561.1443,160,
+Ridge PROY,1.46,3.19,0.6441,67.0292,-0.2,470.6037,82,

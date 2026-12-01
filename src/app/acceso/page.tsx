@@ -64,6 +64,9 @@ async function AccesoConSesion() {
               ¿Necesitas acceso? Pídeselo a la persona administradora de tu
               empresa.
             </p>
+            <Link className="enlace-privacidad" href="/privacidad">
+              Aviso de privacidad
+            </Link>
             {process.env.NODE_ENV === "development" && (
               <a className="vista-previa-enlace" href="/demo-panel">
                 Ver una vista previa del panel

@@ -48,6 +48,10 @@ export default async function ActivarCuenta() {
               <p>{data.user.email}</p>
             </div>
             <FormularioActivacion />
+            <p className="tarjeta-acceso__pie">
+              Al activar tu cuenta, tus datos se tratan según el{" "}
+              <Link href="/privacidad">aviso de privacidad</Link>.
+            </p>
           </section>
         </div>
       </div>

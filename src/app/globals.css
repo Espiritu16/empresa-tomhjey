@@ -448,6 +448,69 @@ h3 {
   text-decoration-color: var(--borde);
 }
 
+.enlace-privacidad {
+  color: var(--tinta-suave);
+  font-size: 0.79rem;
+  text-decoration-color: var(--borde);
+}
+
+/* Aviso de privacidad */
+.privacidad {
+  min-height: 100svh;
+  background: var(--niebla);
+  padding: 2rem 1rem 4rem;
+}
+
+.privacidad__cabecera,
+.privacidad__contenido {
+  width: min(100%, 760px);
+  margin-inline: auto;
+}
+
+.privacidad__cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.privacidad__volver {
+  color: var(--tinta-suave);
+  font-size: 0.88rem;
+}
+
+.privacidad__contenido {
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-tarjeta);
+  background: var(--papel);
+  box-shadow: var(--sombra);
+  color: var(--tinta);
+  line-height: 1.6;
+  padding: clamp(1.4rem, 5vw, 3rem);
+}
+
+.privacidad__contenido h1 {
+  margin: 0.3rem 0 0;
+  font-family: var(--familia-titulo);
+  letter-spacing: -0.035em;
+}
+
+.privacidad__contenido h2 {
+  margin: 2rem 0 0.5rem;
+  font-family: var(--familia-titulo);
+  font-size: 1.15rem;
+}
+
+.privacidad__fecha {
+  color: var(--tinta-suave);
+  font-size: 0.86rem;
+}
+
+.privacidad__contenido ul {
+  padding-left: 1.2rem;
+}
+
 /* Panel */
 .panel {
   display: grid;

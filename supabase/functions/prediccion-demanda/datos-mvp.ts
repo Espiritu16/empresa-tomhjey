@@ -60,6 +60,20 @@ export function semanasPrevias(lunes: string): Date[] {
   return [4, 3, 2, 1].map((k) => new Date(inicio - k * 7 * DIA_MS));
 }
 
+/**
+ * Días (AAAA-MM-DD, hora de Lima) cuyas ventas confirmadas usa la sugerencia:
+ * las 4 semanas completas anteriores al lunes; no incluye la semana en curso.
+ */
+export function rangoVentasConsideradas(lunes: string): {
+  desde: string;
+  hasta: string;
+} {
+  const inicio = inicioDiaLima(lunes).getTime();
+  const dia = (ms: number) =>
+    new Date(ms - DESFASE_LIMA_MS).toISOString().slice(0, 10);
+  return { desde: dia(inicio - 28 * DIA_MS), hasta: dia(inicio - DIA_MS) };
+}
+
 /** Suma las cantidades vendidas en cada una de las 4 semanas previas. */
 export function ventasPorSemana(
   lineas: { cantidad: number; confirmado_en: string }[],
@@ -124,6 +138,9 @@ export type FilaReposicion = {
 
 export type RespuestaReposicion = {
   semana: string;
+  /** Primer y último día (Lima) de las ventas confirmadas que usa la sugerencia. */
+  ventas_desde: string;
+  ventas_hasta: string;
   modelo: string;
   mae_prueba: number;
   /** Fecha de entrenamiento + hash de los parámetros del modelo usado. */
@@ -302,6 +319,8 @@ export async function reposicionDesdeMvp(
 
   return {
     semana: lunes,
+    ventas_desde: rangoVentasConsideradas(lunes).desde,
+    ventas_hasta: rangoVentasConsideradas(lunes).hasta,
     modelo: parametros.nombre_modelo,
     mae_prueba: parametros.metricas_prueba.MAE,
     version_modelo: await versionModelo(parametros),

@@ -4,6 +4,7 @@ import {
   leerPaginado,
   lunesActualLima,
   precioParaModelo,
+  rangoVentasConsideradas,
   type RespuestaReposicion,
   semanasPrevias,
   ventasPorSemana,
@@ -381,6 +382,8 @@ function respuestaDePrueba(): RespuestaReposicion {
   const resultado = predecirDemanda(entradaS02, modelo);
   return {
     semana: "2026-11-02",
+    ventas_desde: "2026-10-05",
+    ventas_hasta: "2026-11-01",
     modelo: modelo.nombre_modelo,
     mae_prueba: modelo.metricas_prueba.MAE,
     version_modelo: "v",
@@ -479,3 +482,18 @@ Deno.test("guardarRegistro informa si se pudo guardar sin lanzar", async () => {
   )
     throw new Error("Sin filas no hay nada que guardar: true.");
 });
+
+Deno.test(
+  "el rango de ventas consideradas son las 4 semanas previas al lunes",
+  () => {
+    const r = rangoVentasConsideradas("2026-11-30");
+    if (r.desde !== "2026-11-02" || r.hasta !== "2026-11-29")
+      throw new Error(`Rango inesperado: ${JSON.stringify(r)}`);
+    const cambioDeMes = rangoVentasConsideradas("2026-12-07");
+    if (
+      cambioDeMes.desde !== "2026-11-09" ||
+      cambioDeMes.hasta !== "2026-12-06"
+    )
+      throw new Error(`Rango inesperado: ${JSON.stringify(cambioDeMes)}`);
+  },
+);

@@ -65,6 +65,9 @@ export type Fila = {
 
 type Respuesta = {
   semana: string;
+  /** Primer y último día de las ventas confirmadas que usa la sugerencia. */
+  ventas_desde?: string;
+  ventas_hasta?: string;
   modelo: string;
   mae_prueba: number;
   version_modelo: string;
@@ -77,6 +80,13 @@ type Respuesta = {
 function formatearLunes(fecha: string): string {
   return new Intl.DateTimeFormat("es-PE", {
     weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(new Date(`${fecha}T12:00:00`));
+}
+
+function formatearDia(fecha: string): string {
+  return new Intl.DateTimeFormat("es-PE", {
     day: "numeric",
     month: "long",
   }).format(new Date(`${fecha}T12:00:00`));
@@ -210,6 +220,16 @@ export function SugerenciaReposicion({
         titulo="Sugerir reposición"
       >
         <div className="sugerencia-reposicion">
+          {respuesta?.ventas_hasta && respuesta.ventas_desde ? (
+            <p className="sugerencia-reposicion__corte">
+              <strong>
+                Ventas consideradas hasta:{" "}
+                {formatearLunes(respuesta.ventas_hasta)}
+              </strong>{" "}
+              (desde el {formatearDia(respuesta.ventas_desde)}). Las ventas de
+              esta semana entran en la sugerencia del próximo lunes.
+            </p>
+          ) : null}
           {respuesta ? (
             <p className="sugerencia-reposicion__ayuda">
               Semana del {formatearLunes(respuesta.semana)}. Se calculó con las

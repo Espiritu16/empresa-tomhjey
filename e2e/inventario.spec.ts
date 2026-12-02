@@ -124,6 +124,9 @@ test("la sugerencia de reposición usa el respaldo en la prueba de falla y queda
   await expect(fila).toBeVisible({ timeout: 20_000 });
   await expect(fila).not.toContainText("Respaldo");
   await expect(dialogo).toContainText("Versión del modelo");
+  await expect(dialogo).toContainText(
+    /Ventas consideradas hasta: \w+, \d{1,2} de \w+/,
+  );
 
   await dialogo.getByRole("checkbox", { name: /Probar respaldo/ }).check();
   await dialogo.getByRole("button", { name: "Volver a calcular" }).click();

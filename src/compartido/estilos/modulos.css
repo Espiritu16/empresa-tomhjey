@@ -976,6 +976,10 @@
   font-size: 0.82rem;
 }
 
+.sugerencia-reposicion__corte {
+  font-size: 0.92rem;
+}
+
 .sugerencia-reposicion__ayuda {
   color: var(--tinta-suave);
   font-size: 0.88rem;

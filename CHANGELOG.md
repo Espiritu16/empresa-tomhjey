@@ -61,6 +61,15 @@ Transformación Digital. Cada entrada remite a su commit en
   titular del banco de datos, los datos tratados, las finalidades, la
   conservación y el procedimiento ARCO (Ley N.° 29733), enlazada desde el acceso,
   la activación de cuenta y el formulario de clientes.
+- **Buscador en Ventas**:
+  - filtra por nombre o número de documento del cliente;
+  - busca en la base, así que también encuentra ventas anteriores a las 200 más
+    recientes que se listan;
+  - la búsqueda queda en la dirección (`?buscar=`);
+  - avisa cuando la lista llegó al máximo.
+- **Buscadores más anchos en PC** en Inventario, Productos, Clientes y Ventas:
+  muestran el texto de ayuda completo; en el celular siguen ocupando toda la
+  fila.
 
 ### Correcciones y pruebas
 

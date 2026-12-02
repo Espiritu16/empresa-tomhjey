@@ -63,8 +63,47 @@ type ComprobanteEmbebido = {
   enlace_pdf: string | null;
 };
 
-export async function cargarVentas() {
+/** Ventas que se listan como máximo, con o sin búsqueda. */
+export const MAXIMO_VENTAS_LISTADAS = 200;
+const LARGO_MAXIMO_BUSQUEDA = 80;
+
+/**
+ * Texto de búsqueda de ventas tomado de la URL. Quita los caracteres que tienen
+ * significado en los filtros de PostgREST para que no alteren la consulta.
+ */
+export function normalizarBusquedaVentas(valor: unknown): string {
+  if (typeof valor !== "string") return "";
+  return valor
+    .replace(/[,()*%_\\:"'.]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, LARGO_MAXIMO_BUSQUEDA);
+}
+
+/** Filtro por nombre o documento del cliente, tal como quedó registrado en la venta. */
+function filtroBusquedaVentas(busqueda: string): string {
+  return `cliente_nombre.ilike.*${busqueda}*,cliente_numero_documento.ilike.*${busqueda}*`;
+}
+
+export async function cargarVentas(busquedaSinNormalizar?: string) {
   const supabase = await crearClienteSupabaseServidor();
+  const busqueda = normalizarBusquedaVentas(busquedaSinNormalizar);
+  let consultaRecientes = supabase
+    .from("ventas")
+    .select(COLUMNAS_VENTA)
+    .order("creado_en", { ascending: false })
+    .limit(MAXIMO_VENTAS_LISTADAS);
+  // Los borradores pendientes siempre se muestran, aunque sean antiguos.
+  let consultaBorradores = supabase
+    .from("ventas")
+    .select(COLUMNAS_VENTA)
+    .eq("estado", "borrador")
+    .order("creado_en", { ascending: false });
+  // La búsqueda se hace en la base: así encuentra ventas más antiguas que las listadas.
+  if (busqueda) {
+    consultaRecientes = consultaRecientes.or(filtroBusquedaVentas(busqueda));
+    consultaBorradores = consultaBorradores.or(filtroBusquedaVentas(busqueda));
+  }
   const [
     recientes,
     borradores,
@@ -74,17 +113,8 @@ export async function cargarVentas() {
     valores,
     opciones,
   ] = await Promise.all([
-    supabase
-      .from("ventas")
-      .select(COLUMNAS_VENTA)
-      .order("creado_en", { ascending: false })
-      .limit(200),
-    // Los borradores pendientes siempre se muestran, aunque sean antiguos.
-    supabase
-      .from("ventas")
-      .select(COLUMNAS_VENTA)
-      .eq("estado", "borrador")
-      .order("creado_en", { ascending: false }),
+    consultaRecientes,
+    consultaBorradores,
     supabase
       .from("clientes")
       .select("id, nombre, tipo_documento, numero_documento")
@@ -122,6 +152,7 @@ export async function cargarVentas() {
       ventas: [],
       clientes: [],
       productos: [],
+      limiteAlcanzado: false,
       error: "No se pudo cargar la información de ventas.",
     };
   }
@@ -226,6 +257,8 @@ export async function cargarVentas() {
       tipoDocumento: cliente.tipo_documento,
     })) as ClienteVenta[],
     productos: catalogo,
+    // Si llegó al máximo, puede haber más ventas que no se listan.
+    limiteAlcanzado: (recientes.data ?? []).length >= MAXIMO_VENTAS_LISTADAS,
     error: null,
   };
 }

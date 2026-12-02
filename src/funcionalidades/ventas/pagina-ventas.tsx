@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import { crearClienteSupabase } from "@/compartido/supabase/cliente";
 import { useNotificaciones } from "@/compartido/notificaciones/proveedor-notificaciones";
 import type {
@@ -19,7 +25,14 @@ import { DialogoModal } from "@/compartido/componentes/dialogo-modal";
 import { BotonLectorCodigo } from "@/compartido/componentes/lector-codigo";
 import { documentoConsultable } from "@/funcionalidades/clientes/validaciones-documentos";
 
+/** Espera tras la última tecla antes de buscar en el servidor. */
+const ESPERA_BUSQUEDA_MS = 400;
+
 type Propiedades = {
+  /** Texto de búsqueda aplicado (viene de `?buscar=` en la URL). */
+  busqueda: string;
+  /** Si la lista llegó al máximo de ventas que se cargan. */
+  limiteAlcanzado: boolean;
   ventas: Venta[];
   clientes: ClienteVenta[];
   productos: ProductoVenta[];
@@ -62,6 +75,8 @@ function documentoValidoParaVenta(
 }
 
 export function PaginaVentas({
+  busqueda,
+  limiteAlcanzado,
   ventas,
   clientes,
   productos,
@@ -70,6 +85,39 @@ export function PaginaVentas({
   errorInicial,
 }: Propiedades) {
   const router = useRouter();
+  const [textoBusqueda, setTextoBusqueda] = useState(busqueda);
+  const [buscando, iniciarBusqueda] = useTransition();
+
+  // La búsqueda va en la URL para que el servidor la aplique sobre todas las ventas.
+  useEffect(() => {
+    const texto = textoBusqueda.trim();
+    if (texto === busqueda) return;
+    const espera = setTimeout(() => {
+      iniciarBusqueda(() => {
+        router.replace(
+          texto
+            ? `/panel/ventas?buscar=${encodeURIComponent(texto)}`
+            : "/panel/ventas",
+          { scroll: false },
+        );
+      });
+    }, ESPERA_BUSQUEDA_MS);
+    return () => clearTimeout(espera);
+  }, [busqueda, router, textoBusqueda]);
+
+  const unaVenta = ventas.length === 1;
+  const resumenVentas = [
+    busqueda
+      ? `${unaVenta ? "1 venta encontrada" : `${ventas.length} ventas encontradas`} para «${busqueda}».`
+      : `${unaVenta ? "1 venta visible" : `${ventas.length} ventas visibles`}.`,
+    limiteAlcanzado
+      ? busqueda
+        ? `Se muestran las ${ventas.length} más recientes; escribe más del nombre o el documento para acotar.`
+        : "Se muestran las más recientes; usa el buscador para encontrar ventas anteriores."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const notificaciones = useNotificaciones();
   const [abierto, setAbierto] = useState(false);
   const [ventaEditada, setVentaEditada] = useState<Venta | null>(null);
@@ -644,11 +692,24 @@ export function PaginaVentas({
         </p>
       ) : null}
       <div className="modulo-operativo__barra">
-        <p>{ventas.length} ventas visibles</p>
+        <label className="campo">
+          <span className="sr-only">Buscar ventas</span>
+          <input
+            aria-label="Buscar ventas"
+            className="modulo-operativo__busqueda"
+            onChange={(evento) => setTextoBusqueda(evento.target.value)}
+            placeholder="Buscar por cliente o número de documento"
+            type="search"
+            value={textoBusqueda}
+          />
+        </label>
         <button className="boton-principal" onClick={abrirNueva} type="button">
           Nueva venta
         </button>
       </div>
+      <p aria-live="polite" className="modulo-operativo__nota" role="status">
+        {buscando ? "Buscando ventas…" : resumenVentas}
+      </p>
 
       <div className="modulo-operativo__tabla-contenedor">
         <table className="modulo-operativo__tabla">
@@ -794,12 +855,21 @@ export function PaginaVentas({
           </tbody>
         </table>
         {ventas.length === 0 ? (
-          <div className="modulo-operativo__vacio" role="status">
-            <strong>Aún no hay ventas</strong>
-            <span>
-              Inicia una venta cuando tengas los productos y cantidades.
-            </span>
-          </div>
+          busqueda ? (
+            <div className="modulo-operativo__vacio" role="status">
+              <strong>No hay ventas que coincidan</strong>
+              <span>
+                Revisa el nombre o el número de documento del cliente.
+              </span>
+            </div>
+          ) : (
+            <div className="modulo-operativo__vacio" role="status">
+              <strong>Aún no hay ventas</strong>
+              <span>
+                Inicia una venta cuando tengas los productos y cantidades.
+              </span>
+            </div>
+          )
         ) : null}
       </div>
 

@@ -41,8 +41,15 @@ Transformación Digital. Cada entrada remite a su commit en
 - **Prueba de falla para la demo** (`0c2eeb3`): casilla «Probar respaldo»
   visible solo para el administrador; si un vendedor intenta forzarla, la
   función responde 403.
-- **«Ver registro»** (`0c2eeb3`): muestra las últimas 20 predicciones guardadas
-  con su versión.
+- **«Ver registro»** (`0c2eeb3`): muestra las predicciones guardadas con su
+  versión.
+- **Tablas por páginas con buscador**: la sugerencia y el registro muestran 10
+  filas por página y se filtran por producto, SKU, modelo o talla; el registro
+  trae las últimas 100 predicciones. Recomendación de prioridad media de la
+  tabla de validación con la MiPYME.
+- **Nombre completo en el registro**: cada predicción muestra el nombre del
+  producto, su SKU, el modelo y la talla en lugar del código del modelo.
+  Recomendación de prioridad media.
 - **Usabilidad** (`0c2eeb3`): la sugerencia muestra la versión del modelo y dice
   «unidades» en lugar de «u.».
 - **Fecha de corte de las ventas** (`6a89676`): «Sugerir reposición» muestra

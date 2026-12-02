@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { crearClienteSupabase } from "@/compartido/supabase/cliente";
 import { DialogoModal } from "@/compartido/componentes/dialogo-modal";
 
@@ -47,7 +47,12 @@ type FilaRegistro = {
   motivo_respaldo: MotivoRespaldo | null;
   unidades_estimadas: number;
   reposicion_sugerida: number;
+  /** Producto del catálogo; null si se eliminó después de la predicción. */
+  producto: { nombre: string; sku: string } | null;
 };
+
+/** Filas por página en las tablas de la sugerencia y del registro. */
+const FILAS_POR_PAGINA = 10;
 
 export type Fila = {
   producto_id: string;
@@ -285,101 +290,114 @@ export function SugerenciaReposicion({
                 de {respuesta.productos.length} vinculados.
               </p>
               <MotivosSinVinculo respuesta={respuesta} />
-              <div className="modulo-operativo__tabla-contenedor">
-                <table className="modulo-operativo__tabla">
-                  <thead>
-                    <tr>
-                      <th scope="col">Producto</th>
-                      <th scope="col">Ventas últimas 4 semanas</th>
-                      <th scope="col">Stock</th>
-                      <th scope="col">Se estima vender</th>
-                      <th scope="col">Sugerencia</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {respuesta.productos.map((fila) => (
-                      <tr key={fila.producto_id}>
-                        <td data-etiqueta="Producto" data-principal>
-                          <strong>{fila.nombre}</strong>
-                          <small className="modulo-operativo__detalle">
-                            {fila.sku} · modelo {fila.modelo_producto} talla{" "}
-                            {fila.modelo_talla}
-                          </small>
-                        </td>
-                        <td data-etiqueta="Ventas últimas 4 semanas">
-                          <span className="celda-con-detalle">
-                            {fila.ventas_ultimas_4_semanas
-                              .map(formatearNumero)
-                              .join(" · ")}
-                            {fila.hubo_quiebre_semana_anterior ? (
+              <TablaPaginada
+                etiqueta="la sugerencia"
+                filas={respuesta.productos}
+                textoDe={(fila) =>
+                  `${fila.nombre} ${fila.sku} ${fila.modelo_producto} ${fila.modelo_talla}`
+                }
+              >
+                {(visibles) => (
+                  <div className="modulo-operativo__tabla-contenedor">
+                    <table
+                      aria-label="Sugerencia de reposición"
+                      className="modulo-operativo__tabla"
+                    >
+                      <thead>
+                        <tr>
+                          <th scope="col">Producto</th>
+                          <th scope="col">Ventas últimas 4 semanas</th>
+                          <th scope="col">Stock</th>
+                          <th scope="col">Se estima vender</th>
+                          <th scope="col">Sugerencia</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibles.map((fila) => (
+                          <tr key={fila.producto_id}>
+                            <td data-etiqueta="Producto" data-principal>
+                              <strong>{fila.nombre}</strong>
                               <small className="modulo-operativo__detalle">
-                                Se agotó la semana pasada
+                                {fila.sku} · modelo {fila.modelo_producto} talla{" "}
+                                {fila.modelo_talla}
                               </small>
-                            ) : null}
-                          </span>
-                        </td>
-                        <td data-etiqueta="Stock">
-                          <span className="celda-con-detalle">
-                            {formatearNumero(fila.stock_actual)}
-                            <small className="modulo-operativo__detalle">
-                              mínimo {formatearNumero(fila.stock_seguridad)}
-                            </small>
-                          </span>
-                        </td>
-                        <td data-etiqueta="Se estima vender">
-                          {fila.resultado
-                            ? `${formatearNumero(Math.round(fila.resultado.unidades_estimadas * 10) / 10)} unidades`
-                            : "—"}
-                        </td>
-                        <td data-etiqueta="Sugerencia">
-                          {fila.resultado?.origen === "respaldo" ? (
-                            <small className="sugerencia-reposicion__respaldo">
-                              Respaldo: regla del dueño (
-                              {fila.resultado.motivo_respaldo
-                                ? MOTIVOS_RESPALDO[
-                                    fila.resultado.motivo_respaldo
-                                  ]
-                                : "sin modelo"}
-                              )
-                            </small>
-                          ) : null}
-                          {fila.resultado ? (
-                            fila.resultado.accion === "reponer" ? (
-                              <span className="sugerencia-reposicion__accion">
-                                <span className="estado estado--duda">
-                                  Pedir {fila.resultado.reposicion_sugerida}{" "}
-                                  unidades
-                                </span>
-                                {onReponer ? (
-                                  <button
-                                    aria-label={`Reponer ${fila.nombre}`}
-                                    className="modulo-operativo__boton-secundario sugerencia-reposicion__reponer"
-                                    onClick={() => {
-                                      setAbierto(false);
-                                      onReponer(fila, respuesta.semana);
-                                    }}
-                                    type="button"
-                                  >
-                                    Reponer
-                                  </button>
+                            </td>
+                            <td data-etiqueta="Ventas últimas 4 semanas">
+                              <span className="celda-con-detalle">
+                                {fila.ventas_ultimas_4_semanas
+                                  .map(formatearNumero)
+                                  .join(" · ")}
+                                {fila.hubo_quiebre_semana_anterior ? (
+                                  <small className="modulo-operativo__detalle">
+                                    Se agotó la semana pasada
+                                  </small>
                                 ) : null}
                               </span>
-                            ) : (
-                              <span className="estado estado--bien">
-                                Stock suficiente
+                            </td>
+                            <td data-etiqueta="Stock">
+                              <span className="celda-con-detalle">
+                                {formatearNumero(fila.stock_actual)}
+                                <small className="modulo-operativo__detalle">
+                                  mínimo {formatearNumero(fila.stock_seguridad)}
+                                </small>
                               </span>
-                            )
-                          ) : (
-                            <span className="estado estado--peligro">
-                              {fila.error ?? "Sin cálculo"}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                            </td>
+                            <td data-etiqueta="Se estima vender">
+                              {fila.resultado
+                                ? `${formatearNumero(Math.round(fila.resultado.unidades_estimadas * 10) / 10)} unidades`
+                                : "—"}
+                            </td>
+                            <td data-etiqueta="Sugerencia">
+                              {fila.resultado?.origen === "respaldo" ? (
+                                <small className="sugerencia-reposicion__respaldo">
+                                  Respaldo: regla del dueño (
+                                  {fila.resultado.motivo_respaldo
+                                    ? MOTIVOS_RESPALDO[
+                                        fila.resultado.motivo_respaldo
+                                      ]
+                                    : "sin modelo"}
+                                  )
+                                </small>
+                              ) : null}
+                              {fila.resultado ? (
+                                fila.resultado.accion === "reponer" ? (
+                                  <span className="sugerencia-reposicion__accion">
+                                    <span className="estado estado--duda">
+                                      Pedir {fila.resultado.reposicion_sugerida}{" "}
+                                      unidades
+                                    </span>
+                                    {onReponer ? (
+                                      <button
+                                        aria-label={`Reponer ${fila.nombre}`}
+                                        className="modulo-operativo__boton-secundario sugerencia-reposicion__reponer"
+                                        onClick={() => {
+                                          setAbierto(false);
+                                          onReponer(fila, respuesta.semana);
+                                        }}
+                                        type="button"
+                                      >
+                                        Reponer
+                                      </button>
+                                    ) : null}
+                                  </span>
+                                ) : (
+                                  <span className="estado estado--bien">
+                                    Stock suficiente
+                                  </span>
+                                )
+                              ) : (
+                                <span className="estado estado--peligro">
+                                  {fila.error ?? "Sin cálculo"}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </TablaPaginada>
             </>
           ) : null}
 
@@ -473,44 +491,166 @@ function RegistroPredicciones({ filas }: { filas: FilaRegistro[] }) {
     );
   }
   return (
-    <div className="modulo-operativo__tabla-contenedor">
-      <table
-        aria-label="Registro de predicciones"
-        className="modulo-operativo__tabla"
+    <section className="sugerencia-reposicion__tabla">
+      <h3 className="sugerencia-reposicion__subtitulo">
+        Registro de predicciones
+      </h3>
+      <TablaPaginada
+        etiqueta="el registro"
+        filas={filas}
+        textoDe={(fila) =>
+          `${fila.producto?.nombre ?? ""} ${fila.producto?.sku ?? ""} ${fila.sku_modelo}`
+        }
       >
-        <thead>
-          <tr>
-            <th scope="col">Fecha y hora</th>
-            <th scope="col">Producto</th>
-            <th scope="col">Se estima vender</th>
-            <th scope="col">Sugerencia</th>
-            <th scope="col">Origen</th>
-            <th scope="col">Versión</th>
-          </tr>
-        </thead>
-        <tbody>
-          {filas.map((fila) => (
-            <tr key={fila.id}>
-              <td data-etiqueta="Fecha y hora" data-principal>
-                {formatearFechaHora(fila.creado_en)}
-              </td>
-              <td data-etiqueta="Producto">{fila.sku_modelo}</td>
-              <td data-etiqueta="Se estima vender">
-                {formatearNumero(Number(fila.unidades_estimadas))} unidades
-              </td>
-              <td data-etiqueta="Sugerencia">
-                Pedir {fila.reposicion_sugerida} unidades
-              </td>
-              <td data-etiqueta="Origen">
-                {fila.origen === "respaldo"
-                  ? `Respaldo (${fila.motivo_respaldo ? MOTIVOS_RESPALDO[fila.motivo_respaldo] : "sin modelo"})`
-                  : "Modelo"}
-              </td>
-              <td data-etiqueta="Versión">{fila.version_modelo}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+        {(visibles) => (
+          <div className="modulo-operativo__tabla-contenedor">
+            <table
+              aria-label="Registro de predicciones"
+              className="modulo-operativo__tabla"
+            >
+              <thead>
+                <tr>
+                  <th scope="col">Fecha y hora</th>
+                  <th scope="col">Producto</th>
+                  <th scope="col">Se estima vender</th>
+                  <th scope="col">Sugerencia</th>
+                  <th scope="col">Origen</th>
+                  <th scope="col">Versión</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibles.map((fila) => (
+                  <tr key={fila.id}>
+                    <td data-etiqueta="Fecha y hora" data-principal>
+                      {formatearFechaHora(fila.creado_en)}
+                    </td>
+                    <td data-etiqueta="Producto">
+                      <ProductoRegistro fila={fila} />
+                    </td>
+                    <td data-etiqueta="Se estima vender">
+                      {formatearNumero(Number(fila.unidades_estimadas))}{" "}
+                      unidades
+                    </td>
+                    <td data-etiqueta="Sugerencia">
+                      Pedir {fila.reposicion_sugerida} unidades
+                    </td>
+                    <td data-etiqueta="Origen">
+                      {fila.origen === "respaldo"
+                        ? `Respaldo (${fila.motivo_respaldo ? MOTIVOS_RESPALDO[fila.motivo_respaldo] : "sin modelo"})`
+                        : "Modelo"}
+                    </td>
+                    <td data-etiqueta="Versión">{fila.version_modelo}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </TablaPaginada>
+    </section>
+  );
+}
+
+/** Nombre, SKU, modelo y talla del producto de una predicción guardada. */
+function ProductoRegistro({ fila }: { fila: FilaRegistro }) {
+  // sku_modelo es «modelo-talla», por ejemplo «P01-32».
+  const separador = fila.sku_modelo.lastIndexOf("-");
+  const modelo = fila.sku_modelo.slice(0, separador);
+  const talla = fila.sku_modelo.slice(separador + 1);
+  return (
+    <span className="celda-con-detalle">
+      <strong>{fila.producto?.nombre ?? "Producto eliminado"}</strong>
+      <small className="modulo-operativo__detalle">
+        {fila.producto ? `${fila.producto.sku} · ` : ""}modelo {modelo} talla{" "}
+        {talla}
+      </small>
+    </span>
+  );
+}
+
+/** Minúsculas y sin tildes, para que «pantalon» encuentre «Pantalón». */
+function normalizar(texto: string): string {
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** Buscador por producto y páginas de FILAS_POR_PAGINA filas para una tabla. */
+function TablaPaginada<T>({
+  etiqueta,
+  filas,
+  textoDe,
+  children,
+}: {
+  etiqueta: string;
+  filas: T[];
+  textoDe: (fila: T) => string;
+  children: (visibles: T[]) => ReactNode;
+}) {
+  const [busqueda, setBusqueda] = useState("");
+  const [pagina, setPagina] = useState(1);
+  const termino = normalizar(busqueda.trim());
+  const filtradas = termino
+    ? filas.filter((fila) => normalizar(textoDe(fila)).includes(termino))
+    : filas;
+  const totalPaginas = Math.max(
+    1,
+    Math.ceil(filtradas.length / FILAS_POR_PAGINA),
+  );
+  // Si los datos cambian y quedan menos páginas, se muestra la última.
+  const actual = Math.min(pagina, totalPaginas);
+  const visibles = filtradas.slice(
+    (actual - 1) * FILAS_POR_PAGINA,
+    actual * FILAS_POR_PAGINA,
+  );
+  return (
+    <div className="sugerencia-reposicion__tabla">
+      <label className="campo">
+        <span className="sr-only">Buscar en {etiqueta}</span>
+        <input
+          aria-label={`Buscar en ${etiqueta}`}
+          className="modulo-operativo__busqueda"
+          onChange={(evento) => {
+            setBusqueda(evento.target.value);
+            setPagina(1);
+          }}
+          placeholder="Buscar por producto, SKU, modelo o talla"
+          type="search"
+          value={busqueda}
+        />
+      </label>
+      {visibles.length > 0 ? (
+        children(visibles)
+      ) : (
+        <p className="sugerencia-reposicion__ayuda" role="status">
+          Ningún producto coincide con «{busqueda}».
+        </p>
+      )}
+      {totalPaginas > 1 ? (
+        <nav
+          aria-label={`Páginas de ${etiqueta}`}
+          className="sugerencia-reposicion__paginas"
+        >
+          <button
+            className="modulo-operativo__boton-secundario"
+            disabled={actual === 1}
+            onClick={() => setPagina(actual - 1)}
+            type="button"
+          >
+            Anterior
+          </button>
+          <span>
+            Página {actual} de {totalPaginas} · {filtradas.length}{" "}
+            {filtradas.length === 1 ? "fila" : "filas"}
+          </span>
+          <button
+            className="modulo-operativo__boton-secundario"
+            disabled={actual === totalPaginas}
+            onClick={() => setPagina(actual + 1)}
+            type="button"
+          >
+            Siguiente
+          </button>
+        </nav>
+      ) : null}
     </div>
   );
 }

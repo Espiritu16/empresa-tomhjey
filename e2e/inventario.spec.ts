@@ -120,6 +120,8 @@ test("la sugerencia de reposición usa el respaldo en la prueba de falla y queda
   await page.goto("/panel/inventario");
   await page.getByRole("button", { name: "Sugerir reposición" }).click();
   const dialogo = page.getByRole("dialog");
+  // La tabla va por páginas: el buscador lleva al producto de la prueba.
+  await dialogo.getByLabel("Buscar en la sugerencia").fill(sku);
   const fila = dialogo.getByRole("row", { name: new RegExp(sku) });
   await expect(fila).toBeVisible({ timeout: 20_000 });
   await expect(fila).not.toContainText("Respaldo");
@@ -140,9 +142,12 @@ test("la sugerencia de reposición usa el respaldo en la prueba de falla y queda
   const registro = dialogo.getByRole("table", {
     name: "Registro de predicciones",
   });
-  await expect(
-    registro.getByRole("row", { name: /S02-30/ }).first(),
-  ).toContainText("Respaldo");
+  await dialogo.getByLabel("Buscar en el registro").fill(sku);
+  const filaRegistro = registro.getByRole("row", { name: new RegExp(sku) });
+  await expect(filaRegistro.first()).toContainText("Respaldo");
+  // Nombre completo: nombre, SKU, modelo y talla del producto.
+  await expect(filaRegistro.first()).toContainText(`Short ${sku}`);
+  await expect(filaRegistro.first()).toContainText("modelo S02 talla 30");
 });
 
 test("si el modelo tarda más de 15 s, avisa con la regla manual y cancela la llamada", async ({

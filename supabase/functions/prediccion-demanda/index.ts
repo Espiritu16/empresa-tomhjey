@@ -21,7 +21,7 @@ import {
 } from "./modelo.ts";
 
 const modelo = parametros as ParametrosModelo;
-const FILAS_REGISTRO_VISIBLES = 20;
+const FILAS_REGISTRO_VISIBLES = 100;
 
 async function atender(request: Request): Promise<Response> {
   const cors = preflight(request);
@@ -64,7 +64,7 @@ async function atender(request: Request): Promise<Response> {
       const { data, error } = await sesion.cliente
         .from("predicciones_demanda")
         .select(
-          "id, creado_en, sku_modelo, semana, version_modelo, origen, motivo_respaldo, unidades_estimadas, reposicion_sugerida, intervalo_inferior, intervalo_superior",
+          "id, creado_en, sku_modelo, semana, version_modelo, origen, motivo_respaldo, unidades_estimadas, reposicion_sugerida, intervalo_inferior, intervalo_superior, producto:productos (nombre, sku)",
         )
         .order("creado_en", { ascending: false })
         .order("id", { ascending: false })

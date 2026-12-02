@@ -543,6 +543,13 @@ export function PaginaClientes({
               {error}
             </p>
           ) : null}
+          <p className="modulo-operativo__nota modulo-operativo__ancho-completo">
+            Informa al cliente que sus datos se tratan según el{" "}
+            <a href="/privacidad" rel="noopener" target="_blank">
+              aviso de privacidad
+            </a>
+            .
+          </p>
           <div className="modulo-operativo__acciones modulo-operativo__acciones--dialogo modulo-operativo__ancho-completo">
             <button
               className="modulo-operativo__boton-secundario"

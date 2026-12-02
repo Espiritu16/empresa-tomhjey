@@ -61,7 +61,7 @@ Transformación Digital. Cada entrada remite a su commit en
   titular del banco de datos, los datos tratados, las finalidades, la
   conservación y el procedimiento ARCO (Ley N.° 29733), enlazada desde el acceso,
   la activación de cuenta y el formulario de clientes.
-- **Buscador en Ventas**:
+- **Buscador en Ventas** (`84f2780`):
   - filtra por nombre o número de documento del cliente;
   - busca en la base, así que también encuentra ventas anteriores a las 200 más
     recientes que se listan;
@@ -73,6 +73,10 @@ Transformación Digital. Cada entrada remite a su commit en
 
 ### Correcciones y pruebas
 
+- Los buscadores de la barra seguían midiendo unos 208 px en PC tras `84f2780`:
+  su ancho era un porcentaje de una etiqueta que se ajusta a su contenido. Ahora
+  la barra les reserva hasta 28rem y se encogen sin desbordarse en pantallas
+  angostas.
 - La limpieza de las pruebas E2E borra el registro de predicciones de sus
   cuentas temporales; antes no podía eliminar esas cuentas (`0c2eeb3`).
 - Pruebas nuevas:

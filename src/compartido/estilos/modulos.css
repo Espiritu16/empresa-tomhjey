@@ -23,6 +23,25 @@
   color: var(--tinta);
 }
 
+/*
+ * En la barra de cada módulo el ancho lo fija el contenedor. Un porcentaje sobre
+ * una etiqueta que se ajusta a su contenido dejaba el campo en unos 208 px.
+ */
+.modulo-operativo__barra > .campo-con-lector,
+.modulo-operativo__barra > .campo {
+  flex: 0 1 28rem;
+  min-width: 0;
+}
+
+.modulo-operativo__barra .campo-con-lector > .campo {
+  flex: 1;
+  min-width: 0;
+}
+
+.modulo-operativo__barra .modulo-operativo__busqueda {
+  width: 100%;
+}
+
 .modulo-operativo__tabla-contenedor {
   overflow: auto;
   border: 1px solid var(--borde);

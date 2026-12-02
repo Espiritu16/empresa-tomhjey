@@ -18,6 +18,9 @@ Transformación Digital. Cada entrada remite a su commit en
   Las variables nuevas empatan en validación, así que se conserva el SVR de APF3,
   que ya está desplegado.
 
+- **Cifras de impacto en código** (`577afc2`): la sección 6.5 del notebook PROY
+  calcula el error absoluto total y las unidades estimadas de más y de menos
+  frente a la regla del dueño.
 - **Ejecución en Google Colab** desde el repositorio público, con la misma celda
   de arranque en los dos notebooks (`b3115d9`, `6521959`).
 
@@ -42,6 +45,15 @@ Transformación Digital. Cada entrada remite a su commit en
   con su versión.
 - **Usabilidad** (`0c2eeb3`): la sugerencia muestra la versión del modelo y dice
   «unidades» en lugar de «u.».
+- **Fecha de corte de las ventas** (`6a89676`): «Sugerir reposición» muestra
+  «Ventas consideradas hasta: …» (las 4 semanas completas anteriores al lunes) y
+  aclara que las ventas de la semana en curso entran en la sugerencia del
+  próximo lunes. Recomendación de prioridad alta de la tabla de validación con la
+  MiPYME.
+- **Aviso de privacidad** (`a46e6c8`, PR #1): página pública `/privacidad` con el
+  titular del banco de datos, los datos tratados, las finalidades, la
+  conservación y el procedimiento ARCO (Ley N.° 29733), enlazada desde el acceso,
+  la activación de cuenta y el formulario de clientes.
 
 ### Correcciones y pruebas
 

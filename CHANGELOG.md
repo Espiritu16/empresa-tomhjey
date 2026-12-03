@@ -11,11 +11,11 @@ Transformación Digital. Cada entrada remite a su commit en
 - **Notebook `ml/PROY_TD_Grupo1_ML_Mejora.ipynb`** (`071ceae`):
   - ficha de coherencia con los 7 criterios en código;
   - tabla de corrección de APF3 y reconciliación de conteos;
-  - línea de mejora con variables de negocio y reajuste de SVR y Ridge;
+  - línea de mejora con variables de negocio y reajuste del SVM lineal (SVR) y Ridge;
   - comparación APF3 entregado → corregido → PROY con bootstrap y prueba de Navidad;
   - validación con 32 casos reales.
 
-  Las variables nuevas empatan en validación, así que se conserva el SVR de APF3,
+  Las variables nuevas empatan en validación, así que se conserva el SVM lineal (SVR) de APF3,
   que ya está desplegado.
 
 - **Cifras de impacto en código** (`577afc2`): la sección 6.5 del notebook PROY
